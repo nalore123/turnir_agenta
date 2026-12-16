@@ -57,3 +57,16 @@ class BazaZnanja:
         else:
             stupci = range(1, WIDTH // 2)
         return {(x, y) for x in stupci for y in range(1, HEIGHT - 1) if (x, y) not in self.seen}
+
+    def heal_tiles(self):
+        #polja na kojima se agent liječi: Manhattan udaljenost do naše zastave <= HEAL_RESUPPLY_RANGE
+        fx, fy = self.own_flag
+        r = HEAL_RESUPPLY_RANGE
+        tiles = set()
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                if abs(dx) + abs(dy) <= r and (dx, dy) != (0, 0):#na samu zastavu ne možemo stati
+                    p = (fx + dx, fy + dy)
+                    if p not in self.walls:
+                        tiles.add(p)
+        return tiles

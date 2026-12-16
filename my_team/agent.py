@@ -16,10 +16,11 @@ moduli:
 agent u svakom koraku radi:
 1.upiše ono što vidi u zajedničku bazu znanja
 2.ako može pucati i ima municije, a u nekom smjeru vidi neprijatelja prije zida, puca u tom smjeru
-3.ako nosi njihovu zastavu, ide kući do naše zastave
-4.ako zna gdje je njihova zastava, ide do nje
-5.inače traži zastavu: ide do najbližeg kandidata, a ako ih nema, do neviđenog polja na njihovoj polovici
-6.ako puta nema, pomakne se nasumično
+3.ako ima 1 HP, a naša zastava je blizu, vraća se liječiti dok ne ozdravi
+4.ako nosi njihovu zastavu, ide kući do naše zastave
+5.ako zna gdje je njihova zastava, ide do nje
+6.inače traži zastavu: ide do najbližeg kandidata, a ako ih nema, do neviđenog polja na njihovoj polovici
+7.ako puta nema, pomakne se nasumično
 
 čitanje vidnog polja:
 -visible_world je mreža 9x9, visible_world[y][x] (prvo red, pa stupac)
@@ -31,6 +32,8 @@ pa agent radi isto kao plavi i kao crveni i na bilo kojoj veličini mape
 
 rezultat: protiv random agenta 60/60 pobjeda (30 mapa, svaka s obje strane)
 """
+HEAL_DISTANCE = 8#liječi se samo ako je naša zastava ovoliko blizu (parametar strategije)
+
 class Agent:
     def __init__(self, color, index):
         self.color = color
@@ -38,6 +41,7 @@ class Agent:
         self.steps = 0#koliko je puta pozvan update
         enemy = "red" if color == "blue" else "blue"
         self.enemy_tiles = (ASCII_TILES[f"{enemy}_agent"], ASCII_TILES[f"{enemy}_agent_f"])#neprijatelj bez zastave(r) i sa zastavom(R) ili b/B ako smo crveni
+        self.retreating = False#True dok se agent vraća liječiti
 
     def find_target(self, visible_world):
         c = AGENT_VISION_RANGE#sredina, tj. naša pozicija
@@ -62,12 +66,22 @@ class Agent:
             if direction:
                 return "shoot", direction
 
+        home = abs(position[0] - baza.own_flag[0]) + abs(position[1] - baza.own_flag[1])#udaljenost do naše zastave
+        if hp <= 1 and home <= HEAL_DISTANCE:
+            self.retreating = True#ranjen sam, a dom je blizu -> idi se liječiti
+        elif hp == AGENT_MAX_HP:
+            self.retreating = False#ozdravio -> natrag u akciju
+
         if holding_flag:
             goals = {baza.own_flag}#nosimo zastavu -> idi kući
+        elif self.retreating:
+            goals = baza.heal_tiles()#liječenje -> idi do najbližeg polja za liječenje
         elif baza.enemy_flag is not None:
             goals = {baza.enemy_flag}#znamo gdje je zastava -> idi tamo
         else:
             goals = baza.exploration_goals()#ne znamo -> traži (kandidati ili rezerva)
+        if position in goals:
+            return "", ""#već smo na cilju -> stoj (npr. čekamo da nas izliječi)
         direction = bfs(baza, position, goals)
         if direction is not None:
             return "move", direction
