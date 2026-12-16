@@ -39,3 +39,19 @@ def bfs(baza, start, goals):
                 came_from[n] = p
                 queue.append(n)
     return None#nema puta
+
+def distance_map(baza, goals):
+    #BFS unatrag: krene od svih ciljeva odjednom i za svako polje zapiše koliko je koraka do najbližeg cilja
+    dist = {}
+    queue = deque()
+    for g in goals:
+        dist[g] = 0#ciljevi su udaljeni 0
+        queue.append(g)
+    while queue:
+        p = queue.popleft()
+        for name, (dx, dy) in DIRECTIONS.items():
+            n = (p[0] + dx, p[1] + dy)
+            if n not in dist and is_free(baza, n):
+                dist[n] = dist[p] + 1#susjed je jedan korak dalje
+                queue.append(n)
+    return dist

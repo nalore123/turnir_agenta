@@ -2,25 +2,32 @@
 
 from config import *
 from baza_znanja import BazaZnanja
-from pathfinding import bfs
+from pathfinding import distance_map, is_free
 import random
 
 """
-agent s bazom znanja i traženjem puta (BFS)
+agent s bazom znanja, traženjem puta (BFS) i pametnim kretanjem u borbi
 
 moduli:
--baza_znanja.py: zajednička karta tima (zidovi, viđena polja, zastave, kandidati za njihovu zastavu)
--pathfinding.py: BFS koji nalazi najkraći put do najbližeg cilja
+-baza_znanja.py: zajednička karta tima (zidovi, viđena polja, zastave, kandidati za njihovu zastavu,
+ neprijatelji viđeni u zadnja 2 koraka, provjera linije pucanja)
+-pathfinding.py: BFS do najbližeg cilja i karta udaljenosti (BFS unatrag od ciljeva do svakog polja)
 -agent.py: odluke agenta
 
 agent u svakom koraku radi:
 1.upiše ono što vidi u zajedničku bazu znanja
 2.ako može pucati i ima municije, a u nekom smjeru vidi neprijatelja prije zida, puca u tom smjeru
 3.ako ima 1 HP, a naša zastava je blizu, vraća se liječiti dok ne ozdravi
-4.ako nosi njihovu zastavu, ide kući do naše zastave
-5.ako zna gdje je njihova zastava, ide do nje
-6.inače traži zastavu: ide do najbližeg kandidata, a ako ih nema, do neviđenog polja na njihovoj polovici
-7.ako puta nema, pomakne se nasumično
+4.izabere cilj:
+  -ako nosi njihovu zastavu, ide kući do naše zastave
+  -ako se liječi, ide do najbližeg polja za liječenje
+  -ako zna gdje je njihova zastava, ide do nje
+  -inače traži zastavu: najbliži kandidat, a ako ih nema, neviđeno polje na njihovoj polovici
+5.svaki mogući potez (stani, gore, dolje, lijevo, desno) ocijeni bodovima i izabere najbolji:
+  --10 po koraku udaljenosti do cilja
+  --25 ako je polje u liniji s neprijateljem, a agent nije spreman pucati
+  -+4 ako je polje u liniji s neprijateljem, a agent je spreman (može pucati, ima municije i barem 2 HP)
+  -mali slučajni dodatak razbija izjednačenja
 
 čitanje vidnog polja:
 -visible_world je mreža 9x9, visible_world[y][x] (prvo red, pa stupac)
@@ -30,7 +37,8 @@ agent u svakom koraku radi:
 boja se koristi samo da se odredi tko je neprijatelj, a strana mape iz položaja naše zastave,
 pa agent radi isto kao plavi i kao crveni i na bilo kojoj veličini mape
 
-rezultat: protiv random agenta 60/60 pobjeda (30 mapa, svaka s obje strane)
+rezultat: protiv random agenta 60/60 pobjeda (30 mapa, svaka s obje strane),
+protiv verzije bez borbe 93/100
 """
 HEAL_DISTANCE = 8#liječi se samo ako je naša zastava ovoliko blizu (parametar strategije)
 
@@ -59,7 +67,7 @@ class Agent:
         if "baza" not in shared_knowledge:#prvi agent koji dođe stvori bazu
             shared_knowledge["baza"] = BazaZnanja(self.color)
         baza = shared_knowledge["baza"]#svi agenti dobiju ISTI objekt
-        baza.observe(visible_world, position)
+        baza.observe(visible_world, position, self.steps)
 
         if can_shoot and ammo > 0:
             direction = self.find_target(visible_world)
@@ -80,12 +88,29 @@ class Agent:
             goals = {baza.enemy_flag}#znamo gdje je zastava -> idi tamo
         else:
             goals = baza.exploration_goals()#ne znamo -> traži (kandidati ili rezerva)
-        if position in goals:
-            return "", ""#već smo na cilju -> stoj (npr. čekamo da nas izliječi)
-        direction = bfs(baza, position, goals)
-        if direction is not None:
-            return "move", direction
-        return "move", random.choice(list(DIRECTIONS))#nema puta -> nasumično
+        
+        return self.choose_move(baza, position, goals, can_shoot and ammo > 0 and hp >= 2)
+
+    def choose_move(self, baza, position, goals, ready):
+        #ocijeni svaki mogući potez bodovima i izaberi najbolji
+        #ready = možemo pucati i imamo dovoljno HP-a da prihvatimo dvoboj
+        dist = distance_map(baza, goals)
+        enemies = baza.recent_enemies(self.steps)
+        options = [("", "", position)]#opcija: ostani na mjestu
+        for name, (dx, dy) in DIRECTIONS.items():
+            p = (position[0] + dx, position[1] + dy)
+            if is_free(baza, p) or p in goals:
+                options.append(("move", name, p))
+        best, best_score = ("", ""), None
+        for action, direction, p in options:
+            score = -10 * dist.get(p, 1000)#bliže cilju = bolje (1000 = nema puta)
+            for e in enemies:
+                if baza.clear_line(p, e):#na tom polju smo u liniji s neprijateljem
+                    score += 4 if ready else -25#spremni -> malo bolje, nespremni -> jako loše
+            score += random.random() * 0.5#mali slučajni dodatak razbija izjednačenja
+            if best_score is None or score > best_score:
+                best, best_score = (action, direction), score
+        return best
 
     def terminate(self, reason):
         pass

@@ -15,8 +15,10 @@ class BazaZnanja:
         self.own_flag = None#None = još ne znamo
         self.enemy_flag = None
         self.flag_candidates = None#polja gdje njihova zastava još može biti
+        self.enemy_tiles = (ASCII_TILES[f"{enemy}_agent"], ASCII_TILES[f"{enemy}_agent_f"])#neprijatelj bez i sa zastavom
+        self.enemies = {}#pozicija neprijatelja -> korak kad je zadnji put viđen
 
-    def observe(self, visible_world, position):
+    def observe(self, visible_world, position, step):
         c = AGENT_VISION_RANGE
         visible = set()#polja koja vidimo u OVOM pogledu
         for red, row in enumerate(visible_world):
@@ -35,6 +37,8 @@ class BazaZnanja:
                         self.set_flag_candidates()
                 elif tile == self.enemy_flag_tile:
                     self.enemy_flag = (x, y)
+                elif tile in self.enemy_tiles:
+                    self.enemies[(x, y)] = step#zapamti gdje i kada smo ga vidjeli
         if self.flag_candidates is not None:
             self.flag_candidates -= visible#vidjeli smo ta polja i zastave nema -> prekriži
 
@@ -70,3 +74,23 @@ class BazaZnanja:
                     if p not in self.walls:
                         tiles.add(p)
         return tiles
+
+    def recent_enemies(self, step):
+        #neprijatelji viđeni u zadnja 2 koraka, starije sightinge brišemo
+        for p in [p for p, s in self.enemies.items() if step - s > 1]:
+            del self.enemies[p]
+        return list(self.enemies)
+
+    def clear_line(self, a, b):
+        #mogu li a i b pucati jedan na drugoga: isti red ili stupac, unutar dometa i bez zida između
+        if a[0] != b[0] and a[1] != b[1]:
+            return False#nisu u istom redu ni stupcu
+        d = abs(a[0] - b[0]) + abs(a[1] - b[1])
+        if d == 0 or d > AGENT_VISION_RANGE:
+            return False#isto polje ili predaleko
+        dx = (b[0] > a[0]) - (b[0] < a[0])#smjer od a prema b: -1, 0 ili 1
+        dy = (b[1] > a[1]) - (b[1] < a[1])
+        for k in range(1, d):#provjeri sva polja između
+            if (a[0] + dx * k, a[1] + dy * k) in self.walls:
+                return False#zid blokira
+        return True
